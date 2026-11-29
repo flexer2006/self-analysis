@@ -1,0 +1,79 @@
+
+services:
+  mongodb:
+    image: mongo:8.3.17@sha256:747773029b84309981a3624a1af64ffc8c4d792283cc0834f26fe01fc6d28b34
+    restart: unless-stopped
+
+    security_opt:
+      - no-new-privileges:true
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "1"
+
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=4m
+
+    entrypoint:
+      - /bin/sh
+      - /scripts/mongo-entrypoint.sh
+
+    command:
+      - mongod
+      - --bind_ip_all
+      - --auth
+
+    environment:
+      MONGO_DB_NAME: ${MONGO_DB_NAME:-app}
+      MONGO_DB_ROLE: ${MONGO_DB_ROLE:-readWrite}
+
+    secrets:
+      - mongo_root_username
+      - mongo_root_password
+      - mongo_db_username
+      - mongo_db_password
+
+    volumes:
+      - mongodb_data:/data/db
+      - ./mongo-entrypoint.sh:/scripts/mongo-entrypoint.sh:ro
+      - ./mongo-init.sh:/docker-entrypoint-initdb.d/mongo-init.sh:ro
+      - ./mongo-healthcheck.sh:/scripts/mongo-healthcheck.sh:ro
+
+    networks:
+      - backend
+
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 256
+    stop_grace_period: 60s
+
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/scripts/mongo-healthcheck.sh"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 10s
+
+networks:
+  backend:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.0.0/16
+          gateway: 172.31.0.1
+
+volumes:
+  mongodb_data:
+
+secrets:
+  mongo_root_username:
+    file: ./secrets/mongo_root_username
+  mongo_root_password:
+    file: ./secrets/mongo_root_password
+  mongo_db_username:
+    file: ./secrets/mongo_db_username
+  mongo_db_password:
+    file: ./secrets/mongo_db_password
