@@ -3,12 +3,17 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/joho/godotenv"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -25,79 +30,100 @@ const (
 )
 
 const (
-	secretDirPath           = "./secrets"
+	defaultSecretDirPath    = "./secrets"
 	secretMongoUsernameFile = "mongo_db_username"
 	secretMongoPasswordFile = "mongo_db_password"
 )
+
+type ValidationError string
+
+func (e ValidationError) Error() string {
+	return fmt.Sprintf("missing required field: %q", string(e))
+}
+
+type loader interface {
+	load() error
+}
 
 type mongoConfig struct {
 	host, port           string
 	database, authSource string
 }
 
-func (c *mongoConfig) load() (any, error) {
-	c.host = strings.TrimSpace(os.Getenv(envMongoHost))
-	c.port = strings.TrimSpace(os.Getenv(envMongoPort))
-	c.database = strings.TrimSpace(os.Getenv(envMongoDBName))
-	c.authSource = strings.TrimSpace(os.Getenv(envMongoAuthSource))
+type mongoSecret struct {
+	user, password string
+}
 
-	for _, f := range [...]string{c.host, c.port, c.database, c.authSource} {
-		if f == "" {
-			return nil, fmt.Errorf("missing MongoDB configuration")
+func (c *mongoConfig) load() error {
+	fields := [...]struct {
+		name string
+		val  *string
+	}{
+		{envMongoHost, &c.host},
+		{envMongoPort, &c.port},
+		{envMongoDBName, &c.database},
+		{envMongoAuthSource, &c.authSource},
+	}
+
+	for _, f := range fields {
+		*f.val = strings.TrimSpace(os.Getenv(f.name))
+		if *f.val == "" {
+			return ValidationError(f.name)
 		}
 	}
 
-	return c, nil
+	return nil
 }
 
-type mongoSecret struct{ user, password string }
-
-func (s *mongoSecret) load() (any, error) {
+func (s *mongoSecret) load() error {
 	secDir := strings.TrimSpace(os.Getenv(envSecretDir))
 	if secDir == "" {
-		secDir = secretDirPath
+		secDir = defaultSecretDirPath
 	}
 
-	user, err := os.ReadFile(filepath.Join(secDir, secretMongoUsernameFile))
-	if err != nil {
-		return nil, fmt.Errorf("read mongo username: %w", err)
+	fields := [...]struct {
+		fileName string
+		target   *string
+	}{
+		{secretMongoUsernameFile, &s.user},
+		{secretMongoPasswordFile, &s.password},
 	}
 
-	pass, err := os.ReadFile(filepath.Join(secDir, secretMongoPasswordFile))
-	if err != nil {
-		return nil, fmt.Errorf("read mongo password: %w", err)
-	}
+	for _, f := range fields {
+		content, err := os.ReadFile(filepath.Join(secDir, f.fileName))
+		if err != nil {
+			return fmt.Errorf("read secret file %q: %w", f.fileName, err)
+		}
 
-	s.user = string(bytes.TrimSpace(user))
-	s.password = string(bytes.TrimSpace(pass))
-
-	for _, f := range [...]string{s.user, s.password} {
-		if f == "" {
-			return nil, fmt.Errorf("missing MongoDB secret values")
+		*f.target = string(bytes.TrimSpace(content))
+		if *f.target == "" {
+			return ValidationError(f.fileName)
 		}
 	}
 
-	return s, nil
+	return nil
 }
-
-type configurable interface{ load() (any, error) }
 
 func main() {
 	_ = godotenv.Load()
 
-	var cfgConf configurable = new(mongoConfig)
-	loadedCfg, err := cfgConf.load()
-	if err != nil {
-		log.Fatalf("fatal: load MongoDB config: %v", err)
-	}
-	cfg := loadedCfg.(*mongoConfig)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	var secConf configurable = new(mongoSecret)
-	loadedSec, err := secConf.load()
-	if err != nil {
-		log.Fatalf("fatal: load MongoDB secret: %v", err)
+	cfg := new(mongoConfig)
+	secret := new(mongoSecret)
+
+	for _, l := range []loader{cfg, secret} {
+		if err := l.load(); err != nil {
+			if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
+				log.Fatalf("fatal: secret file not found: %s (%v)", pathErr.Path, pathErr.Err)
+			}
+			if valErr, ok := errors.AsType[ValidationError](err); ok {
+				log.Fatalf("fatal: validation error: %s", valErr)
+			}
+			log.Fatalf("fatal: unexpected error: %v", err)
+		}
 	}
-	secret := loadedSec.(*mongoSecret)
 
 	u := url.URL{
 		Scheme: "mongodb",
@@ -118,15 +144,16 @@ func main() {
 			Password:   secret.password,
 		})
 
-	ctx := context.Background()
-
 	mclient, err := mongo.Connect(clientOpts)
 	if err != nil {
 		log.Fatalf("fatal: connect MongoDB: %v", err)
 	}
 
 	defer func() {
-		if err = mclient.Disconnect(ctx); err != nil {
+		disconnectCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		if err = mclient.Disconnect(disconnectCtx); err != nil {
 			log.Printf("warning: disconnect error: %v", err)
 		}
 	}()
@@ -136,4 +163,7 @@ func main() {
 	}
 
 	fmt.Println("✅ MongoDB connection established")
+
+	<-ctx.Done()
+	fmt.Println("\nShutdown signal received, disconnecting...")
 }
