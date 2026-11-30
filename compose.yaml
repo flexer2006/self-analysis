@@ -38,11 +38,14 @@ services:
     volumes:
       - mongodb_data:/data/db
       - ./mongo-entrypoint.sh:/scripts/mongo-entrypoint.sh:ro
-      - ./mongo-init.sh:/docker-entrypoint-initdb.d/mongo-init.sh:ro
+      - ./mongo_init.sh:/docker-entrypoint-initdb.d/mongo-init.sh:ro
       - ./mongo-healthcheck.sh:/scripts/mongo-healthcheck.sh:ro
 
     networks:
       - backend
+
+    ports:
+      - "127.0.0.1:27017:27017"
 
     mem_limit: 512m
     memswap_limit: 512m
@@ -59,7 +62,6 @@ services:
 networks:
   backend:
     driver: bridge
-    internal: true
     ipam:
       config:
         - subnet: 172.31.0.0/16
