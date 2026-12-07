@@ -15,6 +15,10 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
+const (
+	lvlFatal = "FATAL"
+)
+
 func main() {
 	_ = godotenv.Load()
 
@@ -27,13 +31,13 @@ func main() {
 	for _, l := range [...]loader{cfgMng, secMng} {
 		if errL := l.load(); errL != nil {
 			if errP, ok := errors.AsType[*fs.PathError](errL); ok {
-				log.Fatalf("fatal: secMng file not found: %s (%v)", errP.Path, errP.Err)
+				log.Fatalf("%s: secMng file not found: %s (%v)", lvlFatal, errP.Path, errP.Err)
 			}
 			if errV, ok := errors.AsType[ValidationError](errL); ok {
-				log.Fatalf("fatal: validation error: %s", errV)
+				log.Fatalf("%s: validation error: %s", lvlFatal, errV)
 			}
 
-			log.Fatalf("fatal: unexpected error: %v", errL)
+			log.Fatalf("%s: unexpected error: %v", lvlFatal, errL)
 		}
 	}
 
@@ -49,7 +53,7 @@ func main() {
 
 	mclient, closeMongo, errS := newMngClient(clientOpts)
 	if errS != nil {
-		log.Fatalf("fatal: connect mongo: %v", errS)
+		log.Fatalf("%s: connect mongo: %v", lvlFatal, errS)
 	}
 	defer func() {
 		errCl := closeMongo()
@@ -59,9 +63,8 @@ func main() {
 	}()
 
 	if errP := mclient.Ping(ctxMain, readpref.Primary()); errP != nil {
-		log.Fatalf("fatal: ping MongoDB failed: %v", errP)
+		log.Fatalf("%s: ping MongoDB failed: %v", lvlFatal, errP)
 	}
-
 	log.Printf("%v: ✅ MongoDB connection established", time.Now().Unix())
 
 	<-ctxMain.Done()
