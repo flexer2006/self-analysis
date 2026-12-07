@@ -1,11 +1,15 @@
 package main
 
 import (
-	"os"
+	"log"
+
+	"github.com/joho/godotenv"
 )
 
 func main() {
+	_ = godotenv.Load()
+
 	if errR := runApp(); errR != nil {
-		os.Exit(1)
+		log.Fatalf("%s: start application", fatal)
 	}
 }

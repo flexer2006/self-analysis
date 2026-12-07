@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/joho/godotenv"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
@@ -19,8 +18,6 @@ import (
 const (
 	fatal = "FATAL"
 )
-
-func init() { _ = godotenv.Load() }
 
 func runApp() error {
 	ctxMain, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

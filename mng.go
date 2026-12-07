@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/url"
 	"time"
 
@@ -32,7 +31,7 @@ const (
 func newMngClient(opts *options.ClientOptions) (*mongo.Client, func() error, error) {
 	client, err := mongo.Connect(opts)
 	if err != nil {
-		log.Fatalf("fatal: connect MongoDB: %v", err)
+		return nil, nil, fmt.Errorf("%s: connect MongoDB: %w", fatal, err)
 	}
 
 	cleanup := func() error {
