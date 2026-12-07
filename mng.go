@@ -26,7 +26,7 @@ func mngConnStr(hst, prt, db, src string) string {
 }
 
 const (
-	mngClientTimeout = 5 * time.Second
+	defaultTimeout = 5 * time.Second
 )
 
 func newMngClient(opts *options.ClientOptions) (*mongo.Client, func() error, error) {
@@ -36,7 +36,7 @@ func newMngClient(opts *options.ClientOptions) (*mongo.Client, func() error, err
 	}
 
 	cleanup := func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), mngClientTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
 		defer cancel()
 		return client.Disconnect(ctx)
 	}
