@@ -1,5 +1,31 @@
 
 services:
+  app:
+    build:
+      context: .
+      dockerfile: go.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MONGO_HOST: mongodb
+      MONGO_PORT: 27017
+      MONGO_DB_NAME: ${MONGO_DB_NAME:-app}
+      MONGO_AUTH_SOURCE: ${MONGO_AUTH_SOURCE:-app}
+      HTTP_HOST: 0.0.0.0
+      HTTP_PORT: 9345
+      SECRET_DIR: /run/secrets
+    secrets:
+      - mongo_db_username
+      - mongo_db_password
+    networks:
+      - backend
+    ports:
+      - "127.0.0.1:9345:9345"
+
   mongodb:
     image: mongo:8.3.17@sha256:747773029b84309981a3624a1af64ffc8c4d792283cc0834f26fe01fc6d28b34
     restart: unless-stopped

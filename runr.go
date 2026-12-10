@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -15,38 +16,115 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
-const (
-	fatal = "FATAL"
-)
+const fatal = "FATAL"
 
-func runApp() error {
-	ctxMain, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+func runApp() (retErr error) {
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
 	defer stop()
 
-	if errM := runMongo(ctxMain); errM != nil {
-		return errM
+	httpCfg := new(httpConfig)
+	if errL := httpCfg.load(); errL != nil {
+		return fmt.Errorf("load HTTP config: %w", errL)
 	}
 
-	<-ctxMain.Done()
+	repo, closeMongo, errR := runMongo(ctx)
+	if errR != nil {
+		return fmt.Errorf("initialize MongoDB: %w", errR)
+	}
 
-	log.Printf("\nShutdown signal received, shutdown app...")
+	defer func() {
+		if errC := closeMongo(); errC != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close MongoDB: %w", errC))
+		}
+	}()
+
+	srv := server(httpCfg, repo)
+	defer func() {
+		if errC := srv.Close(); errC != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("close HTTP server: %w", errC))
+		}
+	}()
+
+	go runAnalyzer(ctx, repo, defaultTimeout)
+
+	if errR := runServer(ctx, srv); errR != nil {
+		return fmt.Errorf("run HTTP server: %w", errR)
+	}
+
+	if ctx.Err() != nil {
+		log.Println("Shutdown signal received")
+	}
+
 	return nil
 }
 
-func runMongo(ctxMain context.Context) error {
+func runServer(ctx context.Context, srv *http.Server) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+
+	errCh := make(chan error, 1)
+
+	go func() {
+		errCh <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errCh:
+		return normalizeServerError(err)
+
+	case <-ctx.Done():
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(
+		context.Background(),
+		defaultTimeout,
+	)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		closeErr := srv.Close()
+		if closeErr != nil {
+			closeErr = fmt.Errorf("force close: %w", closeErr)
+		}
+		serveErr := <-errCh
+
+		return errors.Join(
+			fmt.Errorf("graceful shutdown: %w", err),
+			closeErr,
+			normalizeServerError(serveErr),
+		)
+	}
+
+	return normalizeServerError(<-errCh)
+}
+
+func normalizeServerError(err error) error {
+	if err == nil || errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+
+	return fmt.Errorf("serve: %w", err)
+}
+
+func runMongo(ctxMain context.Context) (*GoroutineRepo, func() error, error) {
 	cfgMng := new(mongoConfig)
 	secMng := new(mongoSecret)
 
 	for _, l := range [...]loader{cfgMng, secMng} {
 		if errL := l.load(); errL != nil {
 			if errP, ok := errors.AsType[*fs.PathError](errL); ok {
-				return fmt.Errorf("%s: secMng file not found: %s (%w)", fatal, errP.Path, errP.Err)
+				return nil, nil, fmt.Errorf("%s: secMng file not found: %s (%w)", fatal, errP.Path, errP.Err)
 			}
 			if errV, ok := errors.AsType[ValidationError](errL); ok {
-				return fmt.Errorf("%s: validation error: %w", fatal, errV)
+				return nil, nil, fmt.Errorf("%s: validation error: %w", fatal, errV)
 			}
 
-			return fmt.Errorf("%s: unexpected error: %w", fatal, errL)
+			return nil, nil, fmt.Errorf("%s: unexpected error: %w", fatal, errL)
 		}
 	}
 
@@ -62,22 +140,20 @@ func runMongo(ctxMain context.Context) error {
 
 	mclient, closeMongo, errS := newMngClient(clientOpts)
 	if errS != nil {
-		return fmt.Errorf("%s: connect mongo: %w", fatal, errS)
+		return nil, nil, fmt.Errorf("%s: connect mongo: %w", fatal, errS)
 	}
-
-	defer func() {
-		errCl := closeMongo()
-		if errCl != nil {
-			log.Printf("problem: no close Mongo connect")
-		}
-	}()
 
 	ctxP, cancel := context.WithTimeout(ctxMain, defaultTimeout)
 	defer cancel()
 	if errP := mclient.Ping(ctxP, readpref.Primary()); errP != nil {
-		return fmt.Errorf("%s: ping MongoDB failed: %w", fatal, errP)
+		_ = closeMongo()
+		return nil, nil, fmt.Errorf("%s: ping MongoDB failed: %w", fatal, errP)
 	}
 
-	log.Printf("%v: ✅ MongoDB connection established", time.Now().Unix())
-	return nil
+	log.Printf("%v: + MongoDB connection established", time.Now().Unix())
+	repo := new(GoroutineRepo{
+		MngColl: mclient.Database(cfgMng.database).Collection("goroutines"),
+	})
+
+	return repo, closeMongo, nil
 }

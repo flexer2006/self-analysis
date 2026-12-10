@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 
-FROM golang:${GO_VERSION}-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS build
+FROM golang:${GO_VERSION}-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
 WORKDIR /src
 
 ENV CGO_ENABLED=0 \
@@ -17,7 +17,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    go build -buildvcs=false -ldflags="-s -w" -o /out/hopper ./cmd/hopper
+    go build -buildvcs=false -ldflags="-s -w" -o /out/app .
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS runtime
 
@@ -27,15 +27,14 @@ ARG OCI_CREATED=unknown
 
 LABEL org.opencontainers.image.title="mondb-scratch" \
       org.opencontainers.image.description="my pet" \
-      org.opencontainers.image.source="no fucking source" \
+      org.opencontainers.image.source="nfs" \
       org.opencontainers.image.version="${OCI_VERSION}" \
       org.opencontainers.image.revision="${OCI_REVISION}" \
       org.opencontainers.image.created="${OCI_CREATED}"
 
 WORKDIR /
-COPY --from=build --chown=65532:65532 --chmod=0555 /out/hopper /hopper
+COPY --from=build --chown=65532:65532 --chmod=0555 /out/app /app
 
 USER 65532:65532
 
-ENTRYPOINT ["/mng"]
-CMD ["app"]
+ENTRYPOINT ["/app"]
