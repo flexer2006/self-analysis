@@ -1,4 +1,4 @@
-module mondb-scratch
+module self-analysis
 
 go 1.27.5
 
