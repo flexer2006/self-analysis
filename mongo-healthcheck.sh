@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-MONGO_HOST=127.0.0.1
-MONGO_PORT=27017
+MONGO_HOST="${MONGO_HOST:-127.0.0.1}"
+MONGO_PORT="${MONGO_PORT:-27017}"
 
 MONGO_ROOT_USERNAME="$(cat /run/secrets/mongo_root_username)"
 MONGO_ROOT_PASSWORD="$(cat /run/secrets/mongo_root_password)"

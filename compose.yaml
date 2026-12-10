@@ -14,7 +14,6 @@ services:
     env_file:
       - .env
     environment:
-      MONGO_HOST: mongodb
       SECRET_DIR: /run/secrets
     secrets:
       - source: mongo_db_username
