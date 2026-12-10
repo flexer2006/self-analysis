@@ -4,6 +4,7 @@ services:
     build:
       context: .
       dockerfile: go.Dockerfile
+      network: host
     restart: unless-stopped
     depends_on:
       mongodb:
