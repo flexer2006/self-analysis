@@ -49,7 +49,7 @@ func runApp() (retErr error) {
 		}
 	}()
 
-	go runAnalyzer(ctx, repo, defaultTimeout)
+	go runAnalyzer(ctx, repo, analyzerTimeout)
 
 	if errR := runServer(ctx, srv); errR != nil {
 		return fmt.Errorf("run HTTP server: %w", errR)

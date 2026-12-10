@@ -11,21 +11,22 @@ services:
         condition: service_healthy
     security_opt:
       - no-new-privileges:true
+    env_file:
+      - .env
     environment:
       MONGO_HOST: mongodb
-      MONGO_PORT: 27017
-      MONGO_DB_NAME: ${MONGO_DB_NAME:-app}
-      MONGO_AUTH_SOURCE: ${MONGO_AUTH_SOURCE:-app}
-      HTTP_HOST: 0.0.0.0
-      HTTP_PORT: 9345
       SECRET_DIR: /run/secrets
     secrets:
-      - mongo_db_username
-      - mongo_db_password
+      - source: mongo_db_username
+        uid: "65532"
+        mode: 0400
+      - source: mongo_db_password
+        uid: "65532"
+        mode: 0400
     networks:
       - backend
     ports:
-      - "127.0.0.1:9345:9345"
+      - "127.0.0.1:${HTTP_PORT:-8754}:${HTTP_PORT:-8754}"
 
   mongodb:
     image: mongo:8.3.17@sha256:747773029b84309981a3624a1af64ffc8c4d792283cc0834f26fe01fc6d28b34

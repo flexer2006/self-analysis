@@ -10,6 +10,6 @@ func main() {
 	_ = godotenv.Load()
 
 	if errR := runApp(); errR != nil {
-		log.Fatalf("%s: start application", fatal)
+		log.Fatalf("%s: start application: %v", fatal, errR)
 	}
 }

@@ -22,8 +22,10 @@ func runAnalyzer(ctx context.Context, repo *GoroutineRepo, interval time.Duratio
 	}
 }
 
+const analyzerTimeout = 15 * time.Second
+
 func syncGoroutines(ctx context.Context, repo *GoroutineRepo) {
-	opCtx, cancel := context.WithTimeout(ctx, defaultTimeout)
+	opCtx, cancel := context.WithTimeout(ctx, analyzerTimeout)
 	defer cancel()
 
 	gs := collectGoroutines()
